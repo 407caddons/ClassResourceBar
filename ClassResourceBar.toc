@@ -1,8 +1,8 @@
-## Interface: 120100
+## Interface: 120105
 ## Title: |cff00ff96Class Resource Bar|r
 ## Notes: Resource bar for all classes
 ## Author: 407c
-## Version: 1.7.0
+## Version: 1.7.1
 ## X-Curse-Project-ID: 1448507
 ## SavedVariables: MonkStaggerBarDB
 ## Category-enUS: Combat

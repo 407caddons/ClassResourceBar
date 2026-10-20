@@ -25,6 +25,7 @@ local defaults = {
         runesRecharging = { r = 0.4, g = 0.4, b = 0.4 },
         fury = { r = 0.64, g = 0.19, b = 0.79 }, -- DH Purple
         rage = { r = 1, g = 0, b = 0 },
+        shieldBlock = { r = 0.2, g = 0.55, b = 1 },
         energy = { r = 1, g = 1, b = 0 },
         mana = { r = 0, g = 0, b = 1 },
         astralPower = { r = 0, g = 0.5, b = 1 }, -- Blue-ish/Star color
@@ -66,6 +67,7 @@ local defaults = {
     priestManaRatio = 0.2,
     rogueEnergyRatio = 0.2,
     shamanManaRatio = 0.2,
+    warriorShieldBlockRatio = 0.2,
     barTexture = "Interface\\TargetingFrame\\UI-StatusBar",
     hideBlizzardResourceBar = false,
 }

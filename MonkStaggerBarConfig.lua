@@ -552,6 +552,13 @@ function addon.OpenConfig()
         page:SetAllPoints(true)
         page:Hide()
 
+        CreateSlider(page, "MSBWarriorShieldBlockRatio", "Shield Block Height %", 10, 90, 5,
+            function() return (MonkStaggerBarDB.warriorShieldBlockRatio or 0.2) * 100 end,
+            function(val)
+                MonkStaggerBarDB.warriorShieldBlockRatio = val / 100
+                if addon.OnLayoutUpdate then addon.OnLayoutUpdate() end
+            end, -20)
+
         CreateColorPicker(page, "MSBColorWarriorRage", "Rage Bar Color",
             function()
                 local c = MonkStaggerBarDB.colors.rage or { r = 1, g = 0, b = 0 }
@@ -560,7 +567,17 @@ function addon.OpenConfig()
             function(r, g, b)
                 MonkStaggerBarDB.colors.rage = { r = r, g = g, b = b }
                 if addon.UpdateRage then addon.UpdateRage() end
-            end, -20)
+            end, -70)
+
+        CreateColorPicker(page, "MSBColorShieldBlock", "Shield Block Color",
+            function()
+                local c = MonkStaggerBarDB.colors.shieldBlock or { r = 0.2, g = 0.55, b = 1 }
+                return c.r, c.g, c.b
+            end,
+            function(r, g, b)
+                MonkStaggerBarDB.colors.shieldBlock = { r = r, g = g, b = b }
+                if addon.UpdateShieldBlock then addon.UpdateShieldBlock() end
+            end, -110)
 
         return page
     end
