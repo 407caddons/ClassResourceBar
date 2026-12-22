@@ -57,7 +57,7 @@ function addon.InitializeModule()
     
     -- Register Events
     local eventFrame = CreateFrame("Frame")
-    eventFrame:RegisterEvent("UNIT_POWER_UPDATE")
+    eventFrame:RegisterUnitEvent("UNIT_POWER_UPDATE", "player")
     eventFrame:RegisterEvent("RUNE_POWER_UPDATE")
     eventFrame:SetScript("OnEvent", function(self, event, arg1, arg2)
         if event == "UNIT_POWER_UPDATE" and arg1 == "player" and arg2 == "RUNIC_POWER" then

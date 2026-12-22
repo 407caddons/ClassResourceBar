@@ -87,11 +87,11 @@ function addon.InitializeModule()
 
     -- Event Handling
     local eventFrame = CreateFrame("Frame")
-    eventFrame:RegisterEvent("UNIT_HEALTH")
+    eventFrame:RegisterUnitEvent("UNIT_HEALTH", "player")
     eventFrame:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
     eventFrame:RegisterEvent("PLAYER_LOGIN")
-    eventFrame:RegisterEvent("UNIT_POWER_UPDATE")
-    eventFrame:RegisterEvent("UNIT_MAXPOWER")
+    eventFrame:RegisterUnitEvent("UNIT_POWER_UPDATE", "player")
+    eventFrame:RegisterUnitEvent("UNIT_MAXPOWER", "player")
 
     eventFrame:SetScript("OnEvent", function(self, event, arg1, arg2)
         if event == "UNIT_POWER_UPDATE" and arg1 == "player" then

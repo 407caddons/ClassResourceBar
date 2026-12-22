@@ -1,0 +1,27 @@
+## Interface: 16001
+## Title: |cff00ff96Class Resource Bar|r - Forever
+## Notes: Resource bar for all classes (WoW Forever)
+## Author: 407c
+## Version: 1.7.1
+## X-Curse-Project-ID: 1448507
+## SavedVariables: MonkStaggerBarDB
+## OptionalDeps: LunaUITweaks
+## Category-enUS: Combat
+## Category-deDE: Kampf
+## Category-esES: Combate
+## Category-esMX: Combate
+## Category-frFR: Combat
+## Category-itIT: Combattimento
+## Category-koKR: 전투
+## Category-ptBR: Combate
+## Category-ruRU: Бой
+## Category-zhCN: 战斗
+## Category-zhTW: 戰鬥
+## IconTexture: Interface/AddOns/ClassResourceBar/MonkStaggerBarIcon.png
+
+Core.lua
+ConfigTheme.lua
+ConfigDropdown.lua
+MonkStaggerBarConfig.lua
+LayoutIntegration.lua
+Forever.lua

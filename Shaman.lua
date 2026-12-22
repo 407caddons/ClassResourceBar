@@ -51,8 +51,8 @@ function addon.InitializeModule()
     
     -- Register Events
     local eventFrame = CreateFrame("Frame")
-    eventFrame:RegisterEvent("UNIT_POWER_UPDATE")
-    eventFrame:RegisterEvent("UNIT_MAXPOWER")
+    eventFrame:RegisterUnitEvent("UNIT_POWER_UPDATE", "player")
+    eventFrame:RegisterUnitEvent("UNIT_MAXPOWER", "player")
     eventFrame:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
     eventFrame:RegisterEvent("PLAYER_LOGIN")
 

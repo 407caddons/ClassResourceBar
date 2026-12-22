@@ -42,15 +42,22 @@ Resource display types:
 
 Classes with dual resources (e.g., Rogue: Combo Points + Energy) use a height ratio stored in SavedVariables (e.g., `rogueEnergyRatio`) to split the frame vertically, with a 2px gap between sections.
 
-### Configuration (`MonkStaggerBarConfig.lua`)
+### Configuration (`ConfigTheme.lua`, `ConfigDropdown.lua`, `MonkStaggerBarConfig.lua`, `LayoutIntegration.lua`)
 
-Settings panel registered with WoW's `Settings.RegisterAddOnCategory`. Provides sliders (position, size, ratios), color pickers, texture dropdowns, and toggles. Config changes call `addon.UpdateLayout()` or `addon.UpdateTextures()` to propagate.
+Styled to match LunaUITweaks (`ConfigTheme.lua` / `ConfigDropdown.lua` are local copies of the objective tracker's, so standalone looks identical). Controls are built by a stacking `Builder` (Slider/Check/Color/Dropdown/Ratio) and never use global names; each registers in a control list that `addon.RefreshConfig(tag)` re-syncs (tags: `geometry`, `lock`). `addon.ConfigSetup(panel, navBtn, window, {mode})` serves two hosts:
+- **standalone window** (`/msb`, minimap button, Settings > AddOns): left nav + one scroll page per entry, every class.
+- **LunaUITweaks tab** (`RegisterConfigPanel("classResourceBar", ...)`, pcall-guarded): General + current class only, plus an "Open full config" button. `/msb` always opens the standalone window.
+
+`MonkStaggerBarDB` is the only database and loads at `ADDON_LOADED` (`addon.InitDB`) so panels register with it ready. With LunaUITweaks present the minimap button is not created and `LayoutIntegration.lua` registers `MSBFrame` with Layout Mode (move/nudge only; size stays on sliders; "Unlock Frame" drives Layout Mode). Escape closes the window via `OnKeyDown`, never `UISpecialFrames` (taint). Both TOCs carry `## OptionalDeps: LunaUITweaks`.
 
 ### TOC Load Order
 
 ```
 Core.lua                  -- Foundation (must be first)
+ConfigTheme.lua           -- Luna styling
+ConfigDropdown.lua        -- Addon-owned dropdown
 MonkStaggerBarConfig.lua  -- Settings UI
+LayoutIntegration.lua     -- Optional Layout Mode
 Monk.lua                  -- Then class modules
 DeathKnight.lua
 DemonHunter.lua
@@ -66,6 +73,10 @@ Rogue.lua
 Shaman.lua
 ```
 
+### WoW Forever build
+
+`ClassResourceBar_Camelot.toc` (Interface 16001) is the WoW Forever TOC. It loads the same core/config files plus `Forever.lua` — none of the Retail class modules. `Core.lua` sets `addon.isForever` from `GetBuildInfo()` (interface 16000–16999). `Forever.lua` is one generic module for all classes: a primary bar for the current power type, combo point blocks (Rogue, Druid in Cat Form), druid mana in forms, plus energy-tick and five-second-rule sparks. On Forever the config shows only the General and Resources pages. The Forever client's `_forever_/Interface/AddOns/ClassResourceBar` is a symlink to this repo.
+
 ## Key Conventions
 
 - All bars use `"Interface\\TargetingFrame\\UI-StatusBar"` as the default texture, overridable via `MonkStaggerBarDB.barTexture`
@@ -75,3 +86,10 @@ Shaman.lua
 - Spec-aware classes (Monk, Druid, Priest) check `GetSpecializationInfo(GetSpecialization())` and rebuild UI on `PLAYER_SPECIALIZATION_CHANGED`
 - Druid additionally tracks `UPDATE_SHAPESHIFT_FORM` for form-specific resources
 - Warlock Destruction spec uses progressive shard fill (partial blocks) vs. solid blocks for other specs
+
+## Daily Prompts (2)
+
+Each of these prompts may have been done already today — use existing files as a baseline and mark changes.
+
+1. In-depth code review: performance, readability, memory leaks. Write to `.claude/codereview.md`.
+2. Suggest possible future features with ease estimates. Write to `.claude/features.md`.

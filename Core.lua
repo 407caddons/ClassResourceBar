@@ -1,8 +1,17 @@
 local addonName, addon = ...
 
+-- Client detection: WoW Forever reports a 1.x interface (16xxx) and loads
+-- ClassResourceBar_Camelot.toc, which swaps the Retail class modules for Forever.lua.
+local _, _, _, interfaceVersion = GetBuildInfo()
+addon.isForever = type(interfaceVersion) == "number" and interfaceVersion >= 16000 and interfaceVersion < 17000
+
 -- Core Frame Setup
 local frame = CreateFrame("Frame", "MSBFrame", UIParent, "BackdropTemplate")
 addon.Frame = frame -- Expose frame to modules
+
+-- Size limits shared by the resize grip and the config sliders, so the grip can
+-- never produce a size the sliders would clamp (and write back) on open.
+addon.SIZE_LIMITS = { minWidth = 50, maxWidth = 1000, minHeight = 5, maxHeight = 200 }
 
 -- Default settings
 local defaults = {
@@ -68,13 +77,21 @@ local defaults = {
     rogueEnergyRatio = 0.2,
     shamanManaRatio = 0.2,
     warriorShieldBlockRatio = 0.2,
+    -- WoW Forever (Forever.lua)
+    foreverComboRatio = 0.5,
+    foreverDruidManaRatio = 0.2,
+    foreverShowDruidMana = true,
+    foreverEnergyTick = true,
+    foreverFiveSecondRule = true,
     barTexture = "Interface\\TargetingFrame\\UI-StatusBar",
     hideBlizzardResourceBar = false,
 }
 
--- Initialize Core
-function addon.Initialize()
-    -- Load saved variables or set defaults
+-- Load saved variables (idempotent). Runs at ADDON_LOADED so the config panels
+-- and Layout Mode integration can be registered with a populated database.
+function addon.InitDB()
+    if addon.dbReady then return end
+    addon.dbReady = true
     if not MonkStaggerBarDB then
         MonkStaggerBarDB = CopyTable(defaults)
     else
@@ -100,9 +117,14 @@ function addon.Initialize()
         colors.staggerHeavy = colors.heavy
         colors.heavy = nil
     end
+end
+
+-- Initialize Core
+function addon.Initialize()
+    addon.InitDB()
 
     -- Setup Frame
-    frame:SetPoint("CENTER", UIParent, "CENTER", MonkStaggerBarDB.x, MonkStaggerBarDB.y)
+    addon.ApplyPosition()
     frame:SetSize(MonkStaggerBarDB.width, MonkStaggerBarDB.height)
 
     -- Common Background (Module can override or overlay)
@@ -117,15 +139,20 @@ function addon.Initialize()
     -- Enable Mouse for dragging (Config mode)
     frame:SetMovable(true)
     frame:SetResizable(true) -- Enable resizing
+    local limits = addon.SIZE_LIMITS
+    if frame.SetResizeBounds then
+        frame:SetResizeBounds(limits.minWidth, limits.minHeight, limits.maxWidth, limits.maxHeight)
+    elseif frame.SetMinResize then
+        frame:SetMinResize(limits.minWidth, limits.minHeight)
+        frame:SetMaxResize(limits.maxWidth, limits.maxHeight)
+    end
     frame:EnableMouse(false)
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", frame.StartMoving)
     frame:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
-        local _, _, _, x, y = self:GetPoint()
-        MonkStaggerBarDB.x = x
-        MonkStaggerBarDB.y = y
-        addon.UpdateLayout() -- Notify modules if needed
+        addon.SavePositionFromFrame()
+        addon.UpdateLayout() -- Re-anchor to UIParent CENTER and notify modules
     end)
 
     -- Resize Grip
@@ -142,6 +169,9 @@ function addon.Initialize()
     end)
     resizeGrip:SetScript("OnMouseUp", function(self)
         frame:StopMovingOrSizing()
+        -- StartSizing re-anchors the frame too; normalise it back to CENTER.
+        addon.SavePositionFromFrame()
+        addon.UpdateLayout()
     end)
     resizeGrip:Hide()
     frame.resizeGrip = resizeGrip
@@ -156,16 +186,7 @@ function addon.Initialize()
             addon.OnLayoutUpdate()
         end
         -- Update config sliders if open (set flag to prevent callback loop)
-        if _G["MSBWidth"] then
-            _G["MSBWidth"].isUpdating = true
-            _G["MSBWidth"]:SetValue(w)
-            _G["MSBWidth"].isUpdating = false
-        end
-        if _G["MSBHeight"] then
-            _G["MSBHeight"].isUpdating = true
-            _G["MSBHeight"]:SetValue(h)
-            _G["MSBHeight"].isUpdating = false
-        end
+        if addon.RefreshConfig then addon.RefreshConfig("geometry") end
     end)
 
     -- Initialize Minimap Button
@@ -209,23 +230,35 @@ function addon.Initialize()
     addon.UpdateBlizzardResourceBar()
 end
 
+-- Anchor the frame by its CENTER to UIParent's CENTER at the saved offsets.
+-- Always clear first: after StartMoving/StartSizing the client leaves its own
+-- anchor on the frame, and adding a second point to UIParent on top of it can
+-- fail with "SetPoint would result in anchor family connection" (seen on Forever).
+function addon.ApplyPosition()
+    frame:ClearAllPoints()
+    frame:SetPoint("CENTER", UIParent, "CENTER", MonkStaggerBarDB.x, MonkStaggerBarDB.y)
+end
+
+-- Convert wherever the frame currently sits (after a drag or resize) into
+-- CENTER offsets from UIParent's centre, whatever anchor the client used.
+function addon.SavePositionFromFrame()
+    local cx, cy = frame:GetCenter()
+    local ux, uy = UIParent:GetCenter()
+    if not (cx and cy and ux and uy) then return end
+    local scale = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    MonkStaggerBarDB.x = math.floor(cx * scale - ux + 0.5)
+    MonkStaggerBarDB.y = math.floor(cy * scale - uy + 0.5)
+    if addon.RefreshConfig then addon.RefreshConfig("geometry") end
+end
+
 -- Update Layout (Called by Config or Drag/Resize)
 function addon.UpdateLayout()
     if not MonkStaggerBarDB then return end
-    frame:SetPoint("CENTER", UIParent, "CENTER", MonkStaggerBarDB.x, MonkStaggerBarDB.y)
+    addon.ApplyPosition()
     frame:SetSize(MonkStaggerBarDB.width, MonkStaggerBarDB.height)
 
-    -- Update Config Sliders if open
-    if _G["MSBWidth"] then
-        if not _G["MSBWidth"].isUpdating then
-            _G["MSBWidth"]:SetValue(MonkStaggerBarDB.width)
-        end
-    end
-    if _G["MSBHeight"] then
-        if not _G["MSBHeight"].isUpdating then
-            _G["MSBHeight"]:SetValue(MonkStaggerBarDB.height)
-        end
-    end
+    -- Sync open config sliders (display only; never written back).
+    if addon.RefreshConfig then addon.RefreshConfig("geometry") end
 
     -- Notify Module
     if addon.OnLayoutUpdate then
@@ -277,6 +310,10 @@ local blizzardResourceFrames = {
     "EssencePlayerFrame",
     "PriestBarFrame",
 }
+if addon.isForever then
+    -- Classic-style combo points shown on the target frame
+    table.insert(blizzardResourceFrames, "ComboFrame")
+end
 
 local hookedFrames = {}
 
@@ -304,16 +341,25 @@ end
 
 -- Event Handling
 local eventFrame = CreateFrame("Frame")
+eventFrame:RegisterEvent("ADDON_LOADED")
 eventFrame:RegisterEvent("PLAYER_LOGIN")
 
 eventFrame:SetScript("OnEvent", function(self, event, arg1)
-    if event == "PLAYER_LOGIN" then
+    if event == "ADDON_LOADED" then
+        if arg1 ~= addonName then return end
+        self:UnregisterEvent("ADDON_LOADED")
+        addon.InitDB()
+        if addon.RegisterConfigIntegrations then addon.RegisterConfigIntegrations() end
+        if addon.RegisterLayoutIntegration then addon.RegisterLayoutIntegration() end
+    elseif event == "PLAYER_LOGIN" then
         addon.Initialize()
     end
 end)
 
 -- Minimap Button
 function addon.CreateMinimapButton()
+    -- LunaUITweaks provides its own entry point (/luit tab and Layout Mode).
+    if _G.LunaUITweaksAPI then return end
     local button = CreateFrame("Button", "MonkStaggerBarMinimapButton", Minimap)
     button:SetFrameLevel(Minimap:GetFrameLevel() + 5)
     button:SetSize(32, 32)
@@ -355,14 +401,14 @@ function addon.CreateMinimapButton()
     end)
 
     button:SetScript("OnClick", function(self)
-        if addon.OpenConfig then
-            addon.OpenConfig()
+        if addon.ToggleConfig then
+            addon.ToggleConfig()
         end
     end)
 
     button:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-        GameTooltip:SetText("Monk Stagger Bar")
+        GameTooltip:SetText("Class Resource Bar")
         GameTooltip:AddLine("Left Click: Open Config", 1, 1, 1)
         GameTooltip:AddLine("Drag: Move Icon", 1, 1, 1)
         GameTooltip:Show()
@@ -379,7 +425,7 @@ end
 SLASH_MONKSTAGGERBAR1 = "/msb"
 SLASH_MONKSTAGGERBAR2 = "/monkstagger"
 SlashCmdList["MONKSTAGGERBAR"] = function(msg)
-    if addon.OpenConfig then
-        addon.OpenConfig()
+    if addon.ToggleConfig then
+        addon.ToggleConfig()
     end
 end

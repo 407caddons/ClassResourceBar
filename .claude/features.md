@@ -1,6 +1,58 @@
 # ClassResourceBar - Feature Suggestions
 
-This document outlines potential future features for the ClassResourceBar addon, organized by category. Each feature includes a description, rationale, difficulty estimate, and technical considerations.
+**Date:** 2026-11-27
+**Previous version:** 2026-02-14 (committed in `5d3648c`). It is used as the baseline.
+**Scope:** Retail (Interface 120105) and WoW Forever (Interface 16001, `Forever.lua`)
+
+This document lists possible future features, grouped by category. Each feature has a description, rationale, difficulty estimate and technical notes.
+
+### Status legend
+
+Feature numbers 1 to 38 are kept stable from the baseline. New ideas start at #39.
+
+| Tag | Meaning |
+|-----|---------|
+| **Not started** | Nothing implemented yet |
+| **Partial** | Some of it exists (details in the entry) |
+| **Done** | Implemented |
+| **NEW** | First suggested in this version |
+| **Revised** | Difficulty or approach changed since the baseline (reason given) |
+
+### Difficulty scale
+
+| Rating | Meaning |
+|--------|---------|
+| **Easy** | Under ~50 lines, one or two files, no new UI patterns |
+| **Medium** | Touches several modules or needs new config UI |
+| **Hard** | Architectural change, or fights the 12.0 secret-value restrictions |
+
+---
+
+## Changes Since Last Version (2026-02-14)
+
+### Shipped since the baseline (not previously on the list)
+
+- **Warrior Protection Shield Block bar** (`e02c2f3`). It shows the remaining duration by mirroring Blizzard's Cooldown Viewer bar (`Warrior.lua:47-105`), so it works in restricted combat. **This is now the reference pattern for any aura-timer feature** (#23, #24, #45).
+- **30/second update limiter** (`5d3648c`): the `limitUpdates` option, on by default.
+- **WoW Forever support** (uncommitted): one generic module with a primary power bar, combo points (Rogue, and Druid in Cat Form), druid mana in forms, an energy-tick spark and a five-second-rule spark. Its config page is "Resources".
+
+### New 12.0 secret-value caveat
+
+Several baseline features assumed Lua can freely read aura and power values and do arithmetic on them in combat. In 12.0 (Midnight), restricted values arrive as **secrets**. Lua can't compare, do arithmetic on, or format them. Widgets such as `StatusBar:SetValue` and `SetTimerDuration` can still display them. This repo already works around secrets in `Monk.lua` and `Warrior.lua`.
+
+Each affected feature is marked **⚠ Secret values**, with its difficulty revised.
+
+The local 12.0 API docs (`../ApiDoc/docs`) list secret-safe helpers that make several features *easier* than estimated before:
+- `UnitPowerPercent(unit, powerType, unmodified, curve)` and `UnitHealthPercent`
+- `C_CurveUtil.CreateColorCurve()` and `CreateCurve()`
+- `StatusBar:SetValue(value, interpolation)` and `SetTimerDuration(duration, interpolation, direction)`
+- `C_UnitAuras.GetAuraApplicationDisplayCount` and `GetAuraDuration`
+- `C_Secrets.*` predicates, to detect up front when a value will be secret
+
+### Other changes in this version
+
+- **Revised:** #8, #10, #12, #18, #20, #22, #23, #24, #34, #37 (reasons in each entry).
+- **NEW:** #39 to #48.
 
 ---
 
@@ -14,6 +66,8 @@ This document outlines potential future features for the ClassResourceBar addon,
 6. [Quality of Life](#quality-of-life)
 7. [Advanced Features](#advanced-features)
 8. [Accessibility](#accessibility)
+9. [New Suggestions (2026-11-27)](#new-suggestions-2026-11-27)
+10. [Summary Table](#summary-table)
 
 ---
 
@@ -21,103 +75,69 @@ This document outlines potential future features for the ClassResourceBar addon,
 
 ### 1. Combat Visibility Toggle
 
-**Description:** Add an option to show/hide the resource bar based on combat state. The bar would fade in when entering combat and fade out (or hide entirely) when leaving combat. An optional fade delay timer would prevent the bar from vanishing instantly after combat ends.
+**Status:** Not started · **Difficulty:** Easy
 
-**Why it would be useful:** Many players prefer a clean UI outside of combat. Resource bars are most relevant during active gameplay, so hiding them out of combat reduces visual clutter without losing any practical benefit.
+**Description:** Show or hide the bar based on combat state, with an optional fade-out delay after combat ends.
 
-**Difficulty:** Easy
+**Why it would be useful:** Many players want a clean UI outside combat.
 
-**Justification:** The WoW API provides `PLAYER_REGEN_DISABLED` (entering combat) and `PLAYER_REGEN_ENABLED` (leaving combat) events. Implementation requires registering these events in Core.lua, adding a SavedVariable toggle (`hideOutOfCombat`), and calling `frame:SetAlpha()` accordingly. The existing `hideWhileFlying` pattern in Core.lua is a near-identical template.
+**Justification:** `PLAYER_REGEN_DISABLED` and `PLAYER_REGEN_ENABLED`, plus a SavedVariable, following the same pattern as `hideWhileFlying`.
 
 **Technical considerations:**
-- Events: `PLAYER_REGEN_DISABLED`, `PLAYER_REGEN_ENABLED`
-- A configurable fade-out delay (e.g., 3 seconds after combat ends) would prevent jarring disappearances. Use `C_Timer.After()` or an OnUpdate-based timer.
-- Consider interaction with the existing `hideWhileFlying` option -- if both are enabled, flying should take priority.
+- **Prerequisite (update 2026-11-27):** `CheckFlyingState` currently forces `SetAlpha(1)` every frame when hide-while-flying is off (codereview `N7`). That would immediately override any combat fade. Centralize alpha into a single `addon.UpdateAlpha()` that combines all the visibility rules: flying, combat, the opacity slider (#4) and target (#3).
+- Use a fade delay via `C_Timer.After()`, or `UIFrameFadeOut`.
+- Flying should take priority over combat.
 
 ---
 
 ### 2. Instance/Zone-Based Visibility
 
-**Description:** Allow the bar to auto-show or auto-hide based on the player's current zone type: dungeon, raid, arena, battleground, open world, or specific zone names.
+**Status:** Not started · **Difficulty:** Medium
 
-**Why it would be useful:** Some players only want resource tracking in competitive or group content. Others may want it everywhere except rest areas. Zone-based visibility gives fine-grained control.
-
-**Difficulty:** Medium
-
-**Justification:** Requires checking `IsInInstance()`, `GetInstanceInfo()`, or `GetZoneText()` on zone change events. The logic itself is simple, but the configuration UI needs a multi-select interface for zone types, which adds complexity.
-
-**Technical considerations:**
-- Events: `ZONE_CHANGED_NEW_AREA`, `PLAYER_ENTERING_WORLD`
-- API: `IsInInstance()` returns instance type (party, raid, pvp, arena, none)
-- Config UI would need checkboxes for each zone type
+Auto-show or hide by zone type (dungeon, raid, arena, battleground, world).
+- Uses `IsInInstance()` and `GetInstanceInfo()` on `ZONE_CHANGED_NEW_AREA` and `PLAYER_ENTERING_WORLD`.
+- The work is mostly the config UI (a checkbox per zone type).
+- It feeds the same `addon.UpdateAlpha()` described in #1.
 
 ---
 
 ### 3. Conditional Visibility Based on Target
 
-**Description:** Option to only show the bar when the player has an attackable target selected, or when the player has a target at all.
+**Status:** Not started · **Difficulty:** Easy
 
-**Why it would be useful:** Provides an alternative to combat-based visibility that responds to player intent (targeting something) rather than combat state. Useful for preparation before pulls.
-
-**Difficulty:** Easy
-
-**Justification:** Listen to `PLAYER_TARGET_CHANGED` and check `UnitExists("target")` and/or `UnitCanAttack("player", "target")`. Similar pattern to the flying state check.
-
-**Technical considerations:**
-- Event: `PLAYER_TARGET_CHANGED`
-- API: `UnitExists("target")`, `UnitCanAttack("player", "target")`
-- Should work alongside other visibility options, not override them
+Show the bar only when you have an attackable target.
+- Uses `PLAYER_TARGET_CHANGED` with `UnitExists("target")` and `UnitCanAttack("player","target")`.
+- Feeds `addon.UpdateAlpha()`.
+- Forever already registers `PLAYER_TARGET_CHANGED` (Forever.lua:299).
 
 ---
 
 ### 4. Opacity / Alpha Slider
 
-**Description:** Add a global alpha/opacity slider so users can make the bar semi-transparent at all times, independent of visibility toggles.
+**Status:** Not started · **Difficulty:** Easy
 
-**Why it would be useful:** Some players want the bar visible but unobtrusive. A master opacity control lets users blend it into their UI without fully hiding it.
-
-**Difficulty:** Easy
-
-**Justification:** Single slider in General config that calls `frame:SetAlpha(value)`. Store the value in SavedVariables and apply it on load. Must coordinate with visibility toggles that also manipulate alpha.
-
-**Technical considerations:**
-- The flying-state check currently sets alpha to 0 or 1 directly. This would need to be refactored so that "shown" alpha uses the user-configured value rather than a hard-coded 1.
-- Store as `MonkStaggerBarDB.globalAlpha` (default 1.0)
+A global opacity slider. Store it as `MonkStaggerBarDB.globalAlpha` (default 1.0).
+- **Blocked by codereview `N7`:** `Core.lua:282-286` resets alpha to 1 every frame. Fix that first, then make the "shown" alpha read `globalAlpha` instead of the literal 1 (`Core.lua:285`, `297`).
 
 ---
 
 ### 5. Bar Orientation Option (Vertical Bars)
 
-**Description:** Allow the resource bar to be displayed vertically instead of horizontally.
+**Status:** Not started · **Difficulty:** Hard
 
-**Why it would be useful:** Some UI layouts place resource tracking on the sides of the screen. Vertical orientation opens up new placement possibilities and matches addons like IceHUD.
-
-**Difficulty:** Hard
-
-**Justification:** WoW StatusBar frames support `SetOrientation("VERTICAL")`, but the entire layout system (block positioning, split ratios, text placement) assumes horizontal orientation. Every class module's `OnLayoutUpdate` would need conditional logic for vertical mode. Discrete blocks would need to stack vertically instead of horizontally.
-
-**Technical considerations:**
-- `StatusBar:SetOrientation("VERTICAL")` is supported natively
-- All `SetPoint` and `SetSize` calls in every class module must account for orientation
-- Text positioning needs to shift
-- Resize grip behavior changes
-- Consider implementing this as a Core.lua flag that modules read during layout
+`StatusBar:SetOrientation("VERTICAL")` is native, but every module's layout code assumes a horizontal frame.
+- Do this **after** the shared bar, block and layout factories (codereview 4.1, 4.2, 6.2). Orientation then only has to be handled in one place.
+- Forever's generalized 3-section layout (`Forever.lua:203-266`) is a good base for that shared helper.
 
 ---
 
 ### 6. Per-Bar Background Color and Alpha
 
-**Description:** Allow customization of the background color and alpha for each bar segment independently, rather than the current hardcoded black at 0.5 alpha.
+**Status:** Not started · **Difficulty:** Easy
 
-**Why it would be useful:** Players who use specific UI color themes or transparent UIs would benefit from matching the bar backgrounds to their overall aesthetic.
-
-**Difficulty:** Easy
-
-**Justification:** Each bar already creates a background texture with `SetColorTexture(0, 0, 0, 0.5)`. Adding a color picker and alpha slider per bar, or a single global background setting, is straightforward.
-
-**Technical considerations:**
-- Could be implemented as a global setting first (simpler) and expanded to per-bar later
-- Store as `MonkStaggerBarDB.bgColor = {r, g, b, a}`
+Make the background (black at 0.5 alpha) and the block background (0.1 grey at 0.8) configurable.
+- Start with one global `bgColor`.
+- Much easier once bar creation is centralized (codereview 4.1), because there would be one `SetColorTexture` call to change instead of about 22.
 
 ---
 
@@ -125,55 +145,36 @@ This document outlines potential future features for the ClassResourceBar addon,
 
 ### 7. Text Display Options
 
-**Description:** Add configuration for text visibility, format, font, size, and position on each bar. Options would include: show/hide text, display as raw value, percentage, both, or abbreviated (e.g., "145k"), and font selection from SharedMedia or built-in fonts.
+**Status:** Not started · **Difficulty:** Medium
 
-**Why it would be useful:** The current text overlay is always-on and uses a fixed format. Players have different preferences: some want large percentage text, some want compact numbers, some want no text at all. Font customization helps the bar blend with other UI addons.
-
-**Difficulty:** Medium
-
-**Justification:** The text infrastructure already exists (each bar has a `.text` FontString). The main work is in the config UI: adding dropdowns for format and font, and propagating changes to all class modules. Font handling requires enumerating available fonts or integrating with LibSharedMedia.
-
-**Technical considerations:**
-- WoW API: `FontString:SetFont(path, size, flags)`, `AbbreviateNumbers()` (or manual formatting)
-- Format options: raw number, percentage, "number / max", abbreviated, hidden
-- Built-in fonts are at paths like `Fonts\\FRIZQT__.TTF`
-- LibSharedMedia integration would require adding it as an optional dependency
-- Store font settings in SavedVariables: `MonkStaggerBarDB.textFormat`, `MonkStaggerBarDB.fontSize`, `MonkStaggerBarDB.fontPath`
+Configure text visibility, format (value, percent, both, abbreviated, hidden), font, size and position.
+- **⚠ Secret values (update):** formatting must not do Lua arithmetic on possibly-secret values.
+  - Use `UnitPowerPercent()` for the percent.
+  - Use `AbbreviateNumbers` or `AbbreviatedNumberFormatter` (12.0 API) for compact numbers.
+  - Pass the results straight to `FontString:SetText`.
+- A centralized bar factory (codereview 4.1) makes per-bar fonts a single code path.
 
 ---
 
 ### 8. Mana as Percentage Display
 
-**Description:** Option to display mana (and other continuous resources) as a percentage rather than a raw number.
+**Status:** Not started · **Difficulty:** Easy · **Revised** (approach)
 
-**Why it would be useful:** Raw mana values (e.g., 250,000) are often less meaningful than "85%". Many players think in percentages for mana management. This is a specific, high-value subset of the broader text formatting feature above.
-
-**Difficulty:** Easy
-
-**Justification:** A simple toggle that changes `manaBar.text:SetText(mana)` to `manaBar.text:SetText(string.format("%.0f%%", (mana/maxMana)*100))`. Applies across all class modules that display mana.
-
-**Technical considerations:**
-- Guard against division by zero when `maxMana` is 0
-- Could be a global toggle or per-class
-- Already partially implemented for Monk stagger (which shows both value and percentage)
+Show mana and other continuous resources as a percentage.
+- **Update:** don't compute `mana / maxMana * 100` in Lua. That breaks if either value is secret, and needs a divide-by-zero guard.
+- Use `UnitPowerPercent("player", Enum.PowerType.Mana)` from the 12.0 `Unit` API. It is engine-computed and secret-safe.
+- The change touches the 8 mana update sites listed in codereview 4.5. Ideally do this together with the shared `addon.UpdateManaBar()` helper.
 
 ---
 
 ### 9. Tick Marks / Threshold Indicators
 
-**Description:** Display configurable threshold markers on continuous bars (e.g., a line at 50 energy for Rogue abilities, or at specific rage thresholds for Warriors).
+**Status:** Not started · **Difficulty:** Medium
 
-**Why it would be useful:** Many abilities have fixed resource costs. Visual threshold markers help players instantly see when they have enough resources for key abilities without reading the number.
-
-**Difficulty:** Medium
-
-**Justification:** Requires creating thin texture overlays positioned at percentage points along the bar. The positioning math is straightforward, but the config UI needs per-class threshold management (adding/removing/editing threshold values).
-
-**Technical considerations:**
-- Create line textures with `CreateTexture()` and position via `SetPoint("LEFT", bar, "LEFT", (threshold/max)*barWidth, 0)`
-- Thresholds need to update when max power changes (e.g., max energy can vary with haste)
-- Could offer preset thresholds for common ability costs
-- Store as `MonkStaggerBarDB.thresholds = { className = { {value=50, color={r,g,b}}, ... } }`
+Draw configurable marker lines on continuous bars, for example at 50 energy or 40 rage.
+- Position by `threshold / UnitPowerMax`. Max power is normally not secret, but guard with `issecretvalue` and fall back to hiding the marks.
+- Markers only need repositioning on `UNIT_MAXPOWER` and layout changes, so there is no per-frame cost.
+- Stagger thresholds (30% and 60% of max health) could reuse the same mechanism, so the color change becomes visible.
 
 ---
 
@@ -181,75 +182,43 @@ This document outlines potential future features for the ClassResourceBar addon,
 
 ### 10. Smooth Bar Fill Animation
 
-**Description:** Animate bar value changes with smooth interpolation instead of instant snapping. When a resource value changes, the bar smoothly transitions to the new value over a configurable duration.
+**Status:** Not started · **Difficulty:** Easy · **Revised** (was Medium)
 
-**Why it would be useful:** Smooth animations make the UI feel polished and make it easier to track the rate of resource gain/loss visually. Many popular UI addons use this technique.
-
-**Difficulty:** Medium
-
-**Justification:** WoW provides `StatusBar:SetAnimatedValues()` in some contexts, but a manual approach using the OnUpdate hook with linear or ease-out interpolation is more reliable. The addon already has an OnUpdate loop in Core.lua. The challenge is doing this efficiently for multiple bars without creating performance issues.
-
-**Technical considerations:**
-- Use `addon.ModuleOnUpdate` to interpolate bar values each frame
-- Store target value and current display value separately: `bar.targetValue` vs `bar:GetValue()`
-- Interpolation: `currentValue = currentValue + (targetValue - currentValue) * min(1, elapsed * speed)`
-- Stagger bar already uses OnUpdate, so this is a natural extension
-- Should be optional (toggle in config) since some players prefer instant feedback
+Animate value changes instead of snapping to the new value.
+- **Update:** 12.0's `StatusBar:SetValue(value, interpolation)` and `SetMinMaxValues(min, max, interpolation)` take an optional interpolation argument (`SimpleStatusBarAPI`).
+  - The engine animates the fill, so no Lua `OnUpdate` interpolation is needed.
+  - It works with secret values.
+- Implementation: one toggle, plus passing the interpolation enum (verify the exact name in-game, for example `/dump Enum.StatusBarInterpolation`) at every `SetValue` site.
+- This is trivial once codereview 4.1 is done.
 
 ---
 
 ### 11. Flash on Max Resource
 
-**Description:** Add a brief flash or glow effect when a discrete resource (combo points, holy power, chi, etc.) reaches its maximum count, or when a continuous bar is full.
+**Status:** Not started · **Difficulty:** Medium
 
-**Why it would be useful:** Provides an at-a-glance visual cue that resources are capped and should be spent, helping prevent resource waste. Especially valuable in fast-paced combat.
-
-**Difficulty:** Medium
-
-**Justification:** Requires adding an `AnimationGroup` with alpha fade on a glow texture overlay. The logic check (is resource at max?) is trivial. The animation system in WoW is well-documented. Needs to be applied to all class modules.
-
-**Technical considerations:**
-- WoW API: `AnimationGroup`, `Animation:SetFromAlpha()`, `Animation:SetToAlpha()`
-- Create a semi-transparent overlay texture on each bar/block
-- Trigger animation in the Update functions when `current == max`
-- Could also support a "pulse" effect using scale animations
-- Performance: animations are GPU-driven and lightweight
+Flash or glow when a discrete resource is capped.
+- **⚠ Secret values:** `current == max` is a Lua comparison. Discrete class resources (Chi, Holy Power, Combo Points) are not currently treated as secret by this addon, but check with `C_Secrets.GetPowerTypeSecrecy`.
+- Use an `AnimationGroup` with alpha animations on an overlay texture.
 
 ---
 
 ### 12. Color Gradient on Continuous Bars
 
-**Description:** Instead of a solid color, allow bars to display a gradient that shifts color based on the fill percentage (e.g., red at low energy, yellow at mid, green at full).
+**Status:** Not started · **Difficulty:** Easy-Medium · **Revised** (approach)
 
-**Why it would be useful:** Adds visual information density. Players can gauge resource level by color without reading numbers. Similar to how the Monk stagger bar already changes color at thresholds, but applied smoothly.
-
-**Difficulty:** Medium
-
-**Justification:** WoW StatusBar textures can have their color set, but true gradients require either a custom gradient texture or setting the bar color dynamically on each update based on percentage. The dynamic approach is simpler and works with any texture.
-
-**Technical considerations:**
-- Calculate color interpolation: `lerp(lowColor, highColor, percentage)`
-- Could use two-stop or three-stop gradients (low/mid/high colors)
-- Apply in each Update function: `bar:SetStatusBarColor(interpolatedR, interpolatedG, interpolatedB)`
-- Config UI needs color pickers for gradient stops (min 2, ideally 3)
-- The Monk stagger bar's existing threshold-based coloring is a simplified version of this
+Shift the bar color by fill level.
+- **Update:** instead of a Lua `lerp` (which breaks on secrets), build a `C_CurveUtil.CreateColorCurve()` with 2 or 3 stops. Then evaluate it through `UnitPowerPercent(unit, type, false, curve)`, which takes an optional curve argument, or through `UnitHealthPercent` for stagger.
+- This would also let the **Monk stagger color** keep working in combat, which today freezes (codereview `N4`).
+- Verify the curve evaluation returns a color usable by `SetStatusBarColor`.
 
 ---
 
 ### 13. Border Customization
 
-**Description:** Allow users to choose border styles, colors, thickness, or to disable borders entirely. Currently the frame uses `UI-Tooltip-Border` with alpha 0 (effectively hidden).
+**Status:** Not started · **Difficulty:** Easy
 
-**Why it would be useful:** Border styling is a common request for UI consistency. Some players want visible borders to delineate the bar; others want completely borderless bars for a minimalist look.
-
-**Difficulty:** Easy
-
-**Justification:** The backdrop system is already in place via `BackdropTemplate`. Changing the `edgeFile`, `edgeSize`, and border color is a matter of config values and a call to `SetBackdrop()` / `SetBackdropBorderColor()`.
-
-**Technical considerations:**
-- Multiple border texture options built into WoW: `UI-Tooltip-Border`, `ChatBubble-Header`, etc.
-- Store selection in SavedVariables
-- Consider also adding per-block borders for discrete resources
+The frame already has `BackdropTemplate` with a border at alpha 0 (`Core.lua:122-126`). Expose the edge file, size and color in the config.
 
 ---
 
@@ -257,76 +226,40 @@ This document outlines potential future features for the ClassResourceBar addon,
 
 ### 14. Per-Spec Color Profiles
 
-**Description:** Allow different color schemes for different specializations of the same class. For example, a Druid could have different energy bar colors for Feral vs. Guardian, or a Priest could have different mana bar colors for Holy vs. Discipline.
+**Status:** Not started · **Difficulty:** Medium
 
-**Why it would be useful:** Players who frequently switch specs may want visual differentiation. A Brewmaster Monk's energy bar could be a different color from a Windwalker's to provide instant spec recognition.
-
-**Difficulty:** Medium
-
-**Justification:** Currently, colors are stored per resource type globally (e.g., `colors.energy`). This would require restructuring color storage to be keyed by spec ID (e.g., `colors[specID].energy`). All color lookups in class modules would need to be updated. The config UI would need a spec selector.
-
-**Technical considerations:**
-- Data structure change: `MonkStaggerBarDB.specColors[specID] = { resource = {r,g,b}, ... }`
-- Fallback to global colors if spec-specific not defined
-- Migration logic for existing saved variables
-- Config UI needs a spec dropdown or tabs within class pages
+Store colors per spec ID, falling back to the global colors.
+- **Prerequisite:** fix the color-key mess first (codereview 5.2, 5.3, `N16`). Today `colors.energy` is shared by Rogue, the Druid picker and Forever, and Druid reads a key nothing writes.
 
 ---
 
 ### 15. Full Profile System (Import/Export)
 
-**Description:** Implement named profiles that save all settings (position, size, colors, ratios, toggles). Include the ability to export a profile as a text string and import from a string, enabling sharing between characters or players.
+**Status:** Not started · **Difficulty:** Hard
 
-**Why it would be useful:** Players with multiple characters want consistent UI settings. Sharing configurations in guides or community forums is common practice. Eliminates the need to manually recreate settings on alts.
-
-**Difficulty:** Hard
-
-**Justification:** Requires serializing the entire `MonkStaggerBarDB` table to a compact string format (Base64-encoded, compressed). The import UI needs a large editbox for pasting. Multiple named profiles need a management UI (create, delete, switch, rename). WoW does not provide native compression, so a library like LibDeflate or AceSerializer would help, though a simpler approach using `string.format` and manual parsing is possible.
-
-**Technical considerations:**
-- Serialization: Convert table to string. Libraries like AceSerializer exist, or implement manual serialization.
-- Compression: Optional but recommended for shorter strings. LibDeflate is lightweight.
-- Encoding: Base64 for clipboard-safe strings
-- UI: Large `EditBox` frame for copy/paste
-- Profile management: array of named profiles in SavedVariables
-- Per-character or account-wide profile selection
-- Version checking on import to handle schema changes
+Named profiles, plus export and import strings.
+- `C_EncodingUtil` (Retail 11.1+) provides serialization, compression and Base64 natively, which removes the need for LibDeflate or AceSerializer. Verify availability on Forever.
+- Pairs naturally with #39 (per-character settings).
 
 ---
 
 ### 16. Reset to Defaults Button
 
-**Description:** Add a "Reset to Defaults" button in the config UI, both globally and per-class-page.
+**Status:** Not started · **Difficulty:** Easy
 
-**Why it would be useful:** After extensive customization, players may want to start fresh without manually resetting every slider and color picker. This is a standard UX expectation for settings panels.
-
-**Difficulty:** Easy
-
-**Justification:** The `defaults` table already exists in Core.lua. A reset function would copy relevant defaults back into `MonkStaggerBarDB` and call `addon.UpdateLayout()` / `addon.UpdateTextures()`. Per-class reset would only restore that class's color entries.
-
-**Technical considerations:**
-- Global reset: `MonkStaggerBarDB = CopyTable(defaults)` then reload UI or call all update functions
-- Per-class reset: iterate over class-specific keys in defaults and overwrite
-- Add confirmation dialog to prevent accidental resets
+A global and per-page reset with a confirmation `StaticPopup`.
+- Note: `defaults` is a file-local in `Core.lua`. Expose it as `addon.defaults`, or add `addon.ResetToDefaults(keys)`.
+- After resetting, refresh the config sliders and pickers.
 
 ---
 
 ### 17. Rename SavedVariables from Legacy Name
 
-**Description:** Migrate the SavedVariables name from `MonkStaggerBarDB` to a more appropriate name like `ClassResourceBarDB`, reflecting the addon's current scope.
+**Status:** Not started · **Difficulty:** Medium
 
-**Why it would be useful:** The legacy name is confusing for new users and developers. It implies the addon is Monk-only. A proper name improves code clarity and user understanding.
-
-**Difficulty:** Medium
-
-**Justification:** Changing the SavedVariables name in the TOC is trivial, but requires a migration path so existing users do not lose their settings. On first load with the new name, check if `MonkStaggerBarDB` exists and copy it to `ClassResourceBarDB`, then nil out the old one.
-
-**Technical considerations:**
-- TOC change: `## SavedVariables: ClassResourceBarDB`
-- Migration in Core.lua PLAYER_LOGIN: if `ClassResourceBarDB` is nil and `MonkStaggerBarDB` is not nil, copy over
-- All references to `MonkStaggerBarDB` throughout the entire codebase must be updated (every file references it)
-- Consider keeping `MonkStaggerBarDB` as a secondary SavedVariables entry during a transition period
-- This is a breaking change for users who downgrade
+Migrate `MonkStaggerBarDB` to `ClassResourceBarDB`.
+- Now affects **two** TOCs (`ClassResourceBar.toc` and `ClassResourceBar_Camelot.toc`).
+- Forever and Retail keep separate SavedVariables files per client anyway.
 
 ---
 
@@ -334,130 +267,73 @@ This document outlines potential future features for the ClassResourceBar addon,
 
 ### 18. Druid Combo Points Display (Feral)
 
-**Description:** Add combo point blocks for Feral Druids, similar to the Rogue module. Currently the Druid module only shows Energy and Mana but does not display Combo Points, which are a core Feral resource.
+**Status:** Partial · **Difficulty:** Easy-Medium · **Revised** (was Medium)
 
-**Why it would be useful:** Feral Druids rely on Combo Points as heavily as Rogues do. The current implementation shows only Energy, missing half of the Feral resource picture. This is arguably a feature gap rather than just an enhancement.
-
-**Difficulty:** Medium
-
-**Justification:** The Rogue module already implements Combo Points with blocks. The Druid module would need to add similar block creation and a three-way layout (Combo Points top, Energy middle, Mana bottom) or a two-way layout with a ratio slider. The shapeshift form detection already exists.
-
-**Technical considerations:**
-- Reuse the Rogue's combo block pattern
-- Layout becomes more complex: three resources in one frame
-- Need to handle form changes (combo points only relevant in Cat form or with talent)
-- Events: `UNIT_POWER_UPDATE` with `COMBO_POINTS` token already works
-- Add combo point color to defaults and Druid config page
+Add combo point blocks to the Retail Druid module.
+- **Update:** done on **Forever** (`Forever.lua:182-200`, `208-247`: combo blocks on top in Cat Form, with a 3-section layout including druid mana). The Retail `Druid.lua` still shows only energy and mana in Cat Form.
+- Port the Forever layout logic.
+- While in `Druid.lua`, fix codereview `N2` (double-anchored astral bar) and 5.3 (energy color key).
 
 ---
 
-### 19. Death Knight Rune Type Coloring
+### 19. Death Knight Rune Cooldown Gradient
 
-**Description:** Color individual runes based on their type or readiness state with more granularity. Optionally, allow coloring by rune index position to provide a fixed visual reference.
+**Status:** Not started · **Difficulty:** Easy
 
-**Why it would be useful:** In the current implementation, runes are either "ready" or "recharging" with two colors. Some players may prefer per-rune-slot coloring or want to distinguish runes that are close to finishing their cooldown from those that just started.
-
-**Difficulty:** Easy
-
-**Justification:** The rune bars already exist and have individual status bar colors. Adding a gradient based on remaining cooldown time (`(GetTime() - start) / duration`) would be a simple enhancement to the existing `UpdateRunes()` function.
-
-**Technical considerations:**
-- `GetRuneCooldown(i)` returns start, duration, runeReady
-- Cooldown progress: `progress = (GetTime() - start) / duration`
-- Interpolate color from recharging to ready based on progress
-- Config: optional toggle between binary coloring and gradient coloring
+Interpolate the rune color by recharge progress.
+- **⚠ Secret values:** `(GetTime() - start) / duration` is Lua arithmetic. If rune cooldowns become secret in restricted combat, use `SetTimerDuration` with a duration object instead. Combine with #43.
 
 ---
 
 ### 20. Monk Stagger Decay Timer
 
-**Description:** Display the rate at which stagger is decaying, or a small timer/text showing how long until stagger reaches zero at the current decay rate.
+**Status:** Not started · **Difficulty:** Hard · **Revised** (was Medium)
 
-**Why it would be useful:** Brewmaster Monks make decisions based on stagger management (when to Purify, when to use defensives). Knowing the decay rate or time-to-zero adds decision-making information that the raw stagger number alone does not convey.
-
-**Difficulty:** Medium
-
-**Justification:** Stagger decay rate can be estimated by tracking `UnitStagger("player")` over time and computing the delta. The stagger already has an OnUpdate loop. The challenge is handling combat-protected values (`issecretvalue()`) which can interrupt tracking.
-
-**Technical considerations:**
-- Track `addon.lastStagger` values over a rolling window (e.g., last 1 second)
-- Compute decay rate as `(previousStagger - currentStagger) / elapsed`
-- Display as additional text on the stagger bar (e.g., "-5000/s")
-- Handle `issecretvalue()` returns gracefully
-- Decay rate estimation may be noisy; consider smoothing
+Show the decay rate or time-to-zero.
+- **⚠ Secret values (update):** this needs Lua arithmetic on `UnitStagger` deltas. In restricted combat, stagger is secret. That is why the current bar falls back to the last non-secret sample (codereview `N4`). It is achievable out of combat or when unrestricted, but unreliable exactly when it matters.
+- Do `N4` first, to keep the fill live in combat. Treat this feature as best-effort.
 
 ---
 
 ### 21. Warlock Destruction Shard Fragment Count
 
-**Description:** Display a numeric overlay on each soul shard block showing the number of fragments (0-9) for Destruction spec, giving a precise readout alongside the visual fill.
+**Status:** Not started · **Difficulty:** Easy
 
-**Why it would be useful:** The progressive fill on Destruction shard blocks conveys approximate fragment count visually, but an exact number removes ambiguity, especially when fragments are gained in small increments.
-
-**Difficulty:** Easy
-
-**Justification:** The shard blocks already exist as StatusBar frames. Adding a FontString to each block and setting the text to the fragment count is minimal work. The fragment data is already being calculated in `UpdateWarlockResources()`.
-
-**Technical considerations:**
-- Add `.text` FontString to each shard block during initialization
-- Set text to `shardBits` value in the update function
-- Only show text for Destruction spec; hide for Affliction/Demonology
-- Font size needs to be small enough to fit within a block
+Show a numeric fragment count on each shard block.
+- The current code already does `bits % 10` (`Warlock.lua:100-111`) without problems, so fragments are not secret today.
+- Fix codereview 5.5 (spec index vs spec ID) at the same time.
 
 ---
 
 ### 22. Enhancement Shaman Maelstrom Weapon Stacks
 
-**Description:** In addition to (or instead of) the Maelstrom power bar, display Maelstrom Weapon buff stacks as discrete blocks for Enhancement Shamans.
+**Status:** Not started · **Difficulty:** Medium · **Revised** (approach)
 
-**Why it would be useful:** Enhancement Shamans track Maelstrom Weapon stacks (an aura) as a primary resource for instant-cast spells. This is distinct from the Maelstrom power type and is arguably more important for Enhancement gameplay.
-
-**Difficulty:** Medium
-
-**Justification:** Maelstrom Weapon is a buff, not a power type. It requires aura scanning via `AuraUtil.FindAuraByName()` or `C_UnitAuras.GetAuraDataBySpellName()`. The display would use discrete blocks similar to combo points. Needs spec detection to show only for Enhancement.
-
-**Technical considerations:**
-- Spell: "Maelstrom Weapon" (needs spell ID for reliability)
-- API: `C_UnitAuras.GetAuraDataBySpellName("player", "Maelstrom Weapon")` returns applications (stacks)
-- Max stacks is typically 10 (talent-dependent)
-- Event: `UNIT_AURA` for aura changes
-- Could coexist with or replace the Maelstrom power bar depending on user preference
+Show Maelstrom Weapon stacks as blocks for Enhancement.
+- **Update:** `Shaman.lua:112-113` now explicitly shows mana only for Enhancement, with a comment pointing at Maelstrom Weapon, so this is the obvious next step.
+- **⚠ Secret values:** reading `applications` from aura data and comparing it per block may be restricted in combat.
+- Options:
+  - (a) `C_UnitAuras.GetAuraApplicationDisplayCount(unit, auraInstanceID, min, max)` to drive text.
+  - (b) Mirror the Cooldown Viewer icon's stack count, like the Shield Block pattern (`Warrior.lua:47-105`).
+- Filling blocks per stack needs a comparison, so prototype with `C_Secrets.ShouldSpellAuraBeSecret` to see whether the plain path works.
 
 ---
 
 ### 23. Paladin Protection Shield of the Righteous Tracking
 
-**Description:** For Protection Paladins, display the remaining duration of the Shield of the Righteous buff as a timer or cooldown overlay on the bar.
+**Status:** Not started · **Difficulty:** Easy-Medium · **Revised** (was Medium)
 
-**Why it would be useful:** Shield of the Righteous uptime is a critical metric for Protection Paladin survivability. Tracking its duration alongside Holy Power (which fuels it) creates a complete resource management display.
-
-**Difficulty:** Medium
-
-**Justification:** Requires aura tracking (`UNIT_AURA` event, `C_UnitAuras` API) and either a timer text overlay or a secondary bar showing buff duration. The infrastructure for dual bars (blocks + status bar) already exists in the Paladin module.
-
-**Technical considerations:**
-- Track the "Shield of the Righteous" buff via `C_UnitAuras.GetAuraDataBySpellName()`
-- Display as a small timer text, or repurpose the mana bar area for a duration bar during active buff
-- Event: `UNIT_AURA`
-- Spec-specific: only show for Protection (specID 66)
+Show the Shield of the Righteous buff duration.
+- **Update:** the Warrior Shield Block implementation is a direct template: Cooldown Viewer lookup, a hook on `SetCooldownFromDurationObject`, `SetTimerDuration`, and mirroring the viewer StatusBar.
+- Best done as the generic #45, rather than a third copy.
 
 ---
 
 ### 24. Demon Hunter Havoc Meta Timer
 
-**Description:** Display a timer or duration bar for Metamorphosis when active for Havoc Demon Hunters.
+**Status:** Not started · **Difficulty:** Easy-Medium · **Revised** (was Medium)
 
-**Why it would be useful:** Metamorphosis is a major cooldown for Havoc. Seeing its remaining duration alongside Fury helps players optimize ability usage during the buff window.
-
-**Difficulty:** Medium
-
-**Justification:** Similar to Protection Paladin SotR tracking. Requires aura monitoring and either a text overlay or a secondary bar. The current DH module only shows a single Fury bar, so there is room in the layout.
-
-**Technical considerations:**
-- Track "Metamorphosis" buff via aura API
-- Could add a small timer bar below the Fury bar using a split ratio
-- Only relevant during the buff; bar section could hide/show dynamically
-- Event: `UNIT_AURA`
+Same template as #23 and #45: add a split section under Fury. Today `DemonHunter.lua` fills the whole frame with `SetAllPoints` and has an empty `OnLayoutUpdate`, so it needs a real layout function first.
 
 ---
 
@@ -465,108 +341,53 @@ This document outlines potential future features for the ClassResourceBar addon,
 
 ### 25. Minimap Button Toggle
 
-**Description:** Add an option to show or hide the minimap button entirely, for players who use minimap button management addons or prefer a clean minimap.
+**Status:** Not started · **Difficulty:** Easy
 
-**Why it would be useful:** Many players use addons like MBB (MinimapButtonBag) or simply dislike minimap clutter. Providing a toggle is standard practice for well-behaved addons.
-
-**Difficulty:** Easy
-
-**Justification:** Add a checkbox in config that calls `MonkStaggerBarMinimapButton:Hide()` or `:Show()`. Store the preference in SavedVariables. Apply on login.
-
-**Technical considerations:**
-- Store as `MonkStaggerBarDB.showMinimapButton` (default true)
-- Apply in `addon.CreateMinimapButton()` after creation
-- If hidden, players can still access config via `/msb` slash command
-- Consider integration with LibDBIcon for proper minimap button management
+A `showMinimapButton` setting, plus a checkbox. Optionally use LibDBIcon or the Addon Compartment instead (see #47).
 
 ---
 
 ### 26. Frame Strata and Level Controls
 
-**Description:** Allow users to set the frame strata (BACKGROUND, LOW, MEDIUM, HIGH) and frame level of the resource bar, controlling how it layers with other UI elements.
+**Status:** Not started · **Difficulty:** Easy
 
-**Why it would be useful:** In complex UIs with many addons, frame overlap is common. Controlling strata lets users ensure the resource bar is always visible (or intentionally behind other elements).
-
-**Difficulty:** Easy
-
-**Justification:** Single API call: `frame:SetFrameStrata("MEDIUM")`. Add a dropdown in the General config page. Store the selection in SavedVariables.
-
-**Technical considerations:**
-- API: `Frame:SetFrameStrata(strata)`, `Frame:SetFrameLevel(level)`
-- Valid strata: "BACKGROUND", "LOW", "MEDIUM", "HIGH", "DIALOG", "FULLSCREEN", "FULLSCREEN_DIALOG", "TOOLTIP"
-- Default should be "MEDIUM"
-- Frame level is a numeric value within a strata for fine control
+A dropdown that calls `frame:SetFrameStrata()`.
 
 ---
 
 ### 27. Bar Scale Option
 
-**Description:** Add a scale slider that uniformly scales the entire resource bar frame, independent of width/height.
+**Status:** Not started · **Difficulty:** Easy
 
-**Why it would be useful:** Scale provides a quick way to resize everything proportionally (including text, borders, and gaps) without adjusting individual width/height values. Useful for players on high-DPI displays.
-
-**Difficulty:** Easy
-
-**Justification:** Single API call: `frame:SetScale(value)`. One slider in config. Very straightforward.
-
-**Technical considerations:**
-- API: `Frame:SetScale(scale)`
-- Scale affects mouse interaction regions, so dragging/resizing adjustments may need `GetEffectiveScale()` corrections
-- Store as `MonkStaggerBarDB.scale` (default 1.0)
-- Interacts with WoW's UI scale setting; `GetEffectiveScale()` accounts for this
+A slider that calls `frame:SetScale()`.
+- **Update:** `SavePositionFromFrame` (`Core.lua:235-244`) already accounts for effective scale, so drag and save keep working.
 
 ---
 
 ### 28. Additional Slash Commands
 
-**Description:** Expand the slash command system to support subcommands: `/msb toggle` (show/hide), `/msb lock`/`unlock`, `/msb reset` (reset position to center), `/msb profile <name>` (switch profiles, if implemented).
+**Status:** Not started · **Difficulty:** Easy
 
-**Why it would be useful:** Power users and macro creators benefit from command-line control. Toggle commands can be bound to macros for situational visibility. Reset position is a recovery tool when the bar is dragged off-screen.
-
-**Difficulty:** Easy
-
-**Justification:** The slash command handler already exists. Adding `msg` parsing with `string.split` or pattern matching for subcommands is minimal work.
-
-**Technical considerations:**
-- Parse `msg` in `SlashCmdList["MONKSTAGGERBAR"]`
-- Example: `if msg == "toggle" then frame:SetShown(not frame:IsShown())`
-- `reset` subcommand: set x=0, y=-200, call `UpdateLayout()`
-- Print help text for `/msb help`
+Commands: `/msb lock|unlock|reset|toggle|help`. The handler at `Core.lua:419-423` ignores `msg` today.
+- `reset` is a valuable recovery tool. Combined with codereview `N1`, a user can currently lose the bar off-screen.
 
 ---
 
 ### 29. Update Tooltip and Minimap Button Text
 
-**Description:** Update the minimap button tooltip from "Monk Stagger Bar" to "Class Resource Bar" to match the addon's current identity. Similarly, update the config window title.
+**Status:** Not started · **Difficulty:** Easy
 
-**Why it would be useful:** Reduces confusion for players who installed the addon expecting class-wide support. The current tooltip and config title still reference the Monk-specific origin.
-
-**Difficulty:** Easy
-
-**Justification:** Two string changes: one in `addon.CreateMinimapButton()` and one in `addon.OpenConfig()`. Purely cosmetic.
-
-**Technical considerations:**
-- Change `GameTooltip:SetText("Monk Stagger Bar")` to `GameTooltip:SetText("Class Resource Bar")`
-- Change `configFrame.title:SetText("Monk Stagger Bar Config")` to `configFrame.title:SetText("Class Resource Bar Config")`
-- Consider also renaming the slash commands to `/crb` while keeping the old ones as aliases
+Change the two strings: `Core.lua:403` and `MonkStaggerBarConfig.lua:196`. Optionally add `/crb` as an alias.
 
 ---
 
 ### 30. Config Page Auto-Detection
 
-**Description:** When opening the config panel, automatically navigate to the class page that matches the player's current class, instead of always defaulting to "General".
+**Status:** Not started · **Difficulty:** Easy
 
-**Why it would be useful:** Most users will want to adjust their own class's settings first. Auto-selecting the relevant page saves a click and makes the UI feel smarter.
-
-**Difficulty:** Easy
-
-**Justification:** At config open, check `select(2, UnitClass("player"))` and call `SwitchTo(className)`. The navigation system already supports switching by name.
-
-**Technical considerations:**
-- Class name mapping: `UnitClass("player")` returns localized name and uppercase English token
-- The config pages use display names ("Death Knight", "Demon Hunter") while UnitClass returns tokens ("DEATHKNIGHT", "DEMONHUNTER")
-- Build a lookup table mapping tokens to display names
-- Could default to class page on first open, General on subsequent opens within the same session
+Open the config on the player's class page.
+- Forever has only one resource page, so this is Retail-only.
+- Combine with lazy page creation (codereview 2.3), so other classes' pages are only built when clicked.
 
 ---
 
@@ -574,98 +395,48 @@ This document outlines potential future features for the ClassResourceBar addon,
 
 ### 31. LibSharedMedia Integration
 
-**Description:** Integrate with the LibSharedMedia library to allow users to select from a wide variety of community-provided bar textures and fonts, instead of the hardcoded five texture options.
+**Status:** Not started · **Difficulty:** Medium
 
-**Why it would be useful:** LibSharedMedia is the de facto standard for UI customization in WoW. Many players install texture/font packs and expect addons to support LSM. This dramatically expands the visual customization options.
-
-**Difficulty:** Medium
-
-**Justification:** Requires adding LibSharedMedia as an optional dependency (embedded or external). The texture dropdown would be populated from `LSM:List("statusbar")` instead of a hardcoded list. Font selection would use `LSM:List("font")`. The library handles path resolution.
-
-**Technical considerations:**
-- Add `## OptionalDeps: LibSharedMedia-3.0` to TOC
-- Fallback to hardcoded list if LSM is not installed
-- LSM registration: `LSM:Register("statusbar", "MyTexture", path)`
-- Dropdown population: `for _, name in ipairs(LSM:List("statusbar")) do ... end`
-- Path resolution: `LSM:Fetch("statusbar", name)`
-- Consider also supporting LibSharedMedia-registered fonts for text overlays
+Fill the texture and font lists from LSM, as an optional dependency.
+- This also fixes the current "Smooth" entry, which points at a highlight texture (codereview `N17`).
+- Add `## OptionalDeps` to **both** TOCs.
 
 ---
 
 ### 32. DataBroker / LDB Support
 
-**Description:** Implement a LibDataBroker data source so the addon's current resource values can be displayed in LDB display addons (Titan Panel, Bazooka, ChocolateBar, etc.).
+**Status:** Not started · **Difficulty:** Medium
 
-**Why it would be useful:** Some players prefer consolidated data displays. LDB support allows resource values to appear in data bars or panels, providing an alternative to or complement of the visual bar.
-
-**Difficulty:** Medium
-
-**Justification:** LibDataBroker is a lightweight protocol. Creating an LDB object with `text` and `OnClick` fields is straightforward. Updating the text on resource change events is the main ongoing work.
-
-**Technical considerations:**
-- Create LDB data object: `LibStub:GetLibrary("LibDataBroker-1.1"):NewDataObject(...)`
-- Update `text` field in resource update functions
-- `OnClick` launches config
-- `OnTooltipShow` shows detailed resource info
-- Optional dependency: `## OptionalDeps: LibDataBroker-1.1`
+An LDB data object with the current resource text.
+- **⚠ Secret values:** the text may need to pass through secret-safe formatting (#7).
 
 ---
 
 ### 33. Multi-Frame Mode (Separate Bars)
 
-**Description:** Instead of a single combined frame, allow users to split resources into separate, independently positioned frames. For example, a Rogue could have Combo Points in one location and Energy in another.
+**Status:** Not started · **Difficulty:** Hard
 
-**Why it would be useful:** Some players position different resources in different screen areas for optimal visibility. A combined frame forces all resources to the same location, which may not suit every UI layout.
-
-**Difficulty:** Hard
-
-**Justification:** This is a fundamental architectural change. Currently, all bars are children of a single `addon.Frame`. Multi-frame mode would require creating multiple parent frames, each with independent position/size SavedVariables, and reworking every class module's layout logic. The config UI would need per-frame position/size controls.
-
-**Technical considerations:**
-- Each resource type gets its own parent frame
-- Separate SavedVariables for each frame's position/size
-- Class modules need to be refactored to work with multiple parent frames
-- Dragging/resizing for each frame independently
-- Consider implementing as an alternative "mode" rather than replacing the current single-frame approach
-- This is the most complex feature on this list but also one of the most requested in resource bar addons
+Position each resource independently. This is an architectural change; do it after the codereview 4.x and 6.1/6.2 factories.
 
 ---
 
 ### 34. Power Cost Prediction
 
-**Description:** Show a transparent overlay or marker on the bar indicating how much resource the next queued ability would cost. For example, if a Rogue has 80 Energy and the next ability costs 35, show a marker or shaded region indicating the post-cast energy level.
+**Status:** Not started · **Difficulty:** Hard · **Revised** (feasibility)
 
-**Why it would be useful:** Helps players plan resource usage by visualizing the cost of their next action. Common in advanced UI frameworks like ElvUI.
-
-**Difficulty:** Hard
-
-**Justification:** Requires hooking into the spell casting system to detect the next queued spell, looking up its resource cost via `GetSpellPowerCost()`, and rendering a prediction overlay on the bar. The cost lookup and overlay rendering are moderately complex, and handling spell queue edge cases adds difficulty.
-
-**Technical considerations:**
-- API: `GetSpellPowerCost(spellID)` returns cost table
-- Detect current/queued spell: `CastingInfo()`, spell queue monitoring
-- Render: create a secondary texture overlay on the status bar with reduced alpha
-- Must handle variable costs (e.g., Execute rage scaling)
-- Event: `UNIT_SPELLCAST_START`, `UNIT_SPELLCAST_STOP`, `CURRENT_SPELL_CAST_CHANGED`
+Overlay the cost of the next spell.
+- **⚠ Secret values:** computing "current minus cost" and positioning an overlay needs arithmetic on power values that may be secret in combat. `UNIT_SPELLCAST_*` details for the player may also be restricted (`C_Secrets.ShouldUnitSpellCastBeSecret`).
+- Consider it low priority until it's clear which values stay readable.
 
 ---
 
 ### 35. WeakAura-Style Conditional Display Rules
 
-**Description:** Provide a simple rules engine for conditional visibility and coloring. For example: "If energy < 30, change bar color to red" or "If target is boss, show bar; otherwise hide." This would be a simplified version of WeakAuras triggers.
+**Status:** Not started · **Difficulty:** Hard
 
-**Why it would be useful:** Bridges the gap between the addon's current static configuration and WeakAuras' dynamic behavior, without requiring WeakAuras itself. Allows power users to create situational visual cues.
-
-**Difficulty:** Hard
-
-**Justification:** Requires designing a rule definition system, a UI for creating/editing rules, and an evaluation engine that checks conditions on each update. This is essentially a mini scripting system. While powerful, it risks scope creep and complexity.
-
-**Technical considerations:**
-- Rule format: `{ condition = "resource < threshold", action = "setColor", params = {r,g,b} }`
-- Evaluation: parse conditions, check against current state
-- UI: dropdown-based rule builder (avoid freeform Lua for security)
-- Performance: rules must be evaluated efficiently (throttled or event-driven)
-- Could start with a limited set of conditions (resource thresholds) and actions (color change, visibility)
+A mini rules engine.
+- **⚠ Secret values:** threshold rules are exactly what 12.0 restricts. This only works with engine-side evaluation, such as curves (#12) and boolean color evaluation (`C_CurveUtil.EvaluateColorFromBoolean`).
+- Scope it down to visibility rules (#1 to #3).
 
 ---
 
@@ -673,99 +444,236 @@ This document outlines potential future features for the ClassResourceBar addon,
 
 ### 36. Color Blind Mode / Preset Color Schemes
 
-**Description:** Offer preset color schemes designed for common color vision deficiencies (protanopia, deuteranopia, tritanopia). Instead of manually configuring colors, users can select a preset that ensures all resource indicators are distinguishable.
+**Status:** Not started · **Difficulty:** Medium
 
-**Why it would be useful:** Approximately 8% of males and 0.5% of females have some form of color vision deficiency. Color-dependent resource tracking (especially the Monk stagger green/yellow/red progression) can be problematic. Presets remove the burden of manual color selection.
-
-**Difficulty:** Medium
-
-**Justification:** Requires defining 3-4 preset color tables with colors chosen for accessibility (e.g., blue/orange instead of green/red). The config UI needs a "Color Scheme" dropdown that bulk-applies colors. The actual color application uses existing infrastructure.
-
-**Technical considerations:**
-- Research color-blind-safe palettes (e.g., Okabe-Ito, Wong palette)
-- Preset tables that override `MonkStaggerBarDB.colors` entries
-- "Custom" option preserves user-defined colors
-- Could integrate with WoW's built-in color blind settings (`GetCVarBool("colorblindMode")`)
-- Monk stagger thresholds (green/yellow/red) are the highest priority for accessible alternatives
+Preset palettes such as Okabe-Ito or Wong. Stagger green, yellow and red is the top priority. `GetCVarBool("colorblindMode")` can pick the default.
 
 ---
 
 ### 37. Screen Reader / Accessibility Text Announcements
 
-**Description:** Option to output resource values to chat or screen reader-compatible text when they reach certain thresholds (e.g., announce "5 combo points" or "Stagger is heavy").
+**Status:** Not started · **Difficulty:** Medium · **Revised** (was Easy)
 
-**Why it would be useful:** Players who rely on screen readers or have difficulty seeing small UI elements benefit from text-based announcements of important resource states.
-
-**Difficulty:** Easy
-
-**Justification:** Check thresholds in update functions and call `print()` or `UIErrorsFrame:AddMessage()` when crossed. Throttle announcements to avoid spam. Simple conditionals added to existing update logic.
-
-**Technical considerations:**
-- Throttle announcements (e.g., once per threshold crossing, not every frame)
-- Track previous state to detect crossings: `if prev < threshold and current >= threshold then announce`
-- Output options: chat frame, UIErrorsFrame, or MSBT/Parrot integration
-- Configurable thresholds and toggle per resource
-- Keep announcements concise and non-spammy
+Announce threshold crossings.
+- **⚠ Secret values:** detecting a crossing needs comparisons, which fail on secrets in restricted combat. It works for discrete class resources if they stay non-secret. Verify with `C_Secrets.GetPowerTypeSecrecy`.
+- Retail 12.0 has `C_CombatAudioAlert.SpeakText(text, category, allowOverlap)` (TTS, per the local `CombatAudioAlert.md`) as an output option besides chat.
 
 ---
 
 ### 38. Large Mode / Simplified Display
 
-**Description:** A "large mode" that dramatically increases the size of discrete resource indicators (combo points, holy power, etc.) and uses high-contrast colors, optimized for visibility at a glance.
+**Status:** Not started · **Difficulty:** Easy
 
-**Why it would be useful:** Players with visual impairments or those who play on large screens at a distance benefit from oversized, high-contrast resource indicators. Also useful for streaming where viewers need to see resources clearly.
+A preset for size, contrast and outlined font.
+- Note: the height slider caps at 100 (codereview `N1`). Raise the caps first.
 
-**Difficulty:** Easy
+---
 
-**Justification:** This is essentially a preset that sets width to 400+, height to 40+, and applies high-contrast colors. Could be implemented as a one-click preset or a "Large Mode" toggle.
+## New Suggestions (2026-11-27)
+
+### 39. Per-Character Position and Size (NEW)
+
+**Status:** NEW · **Difficulty:** Easy-Medium
+
+**Description:** Store position and size per character, optionally per spec, while keeping colors account-wide.
+
+**Why:** `## SavedVariables: MonkStaggerBarDB` is account-wide. Every character shares one position and size, but a healer and a tank often want the bar in different places. Rogue and Druid also share the `energy` color today (codereview `N16`).
 
 **Technical considerations:**
-- Preset values for width, height, and colors
-- Could also increase font size for text overlays
-- Consider adding an outline to text (`OUTLINE` flag in `SetFont()`) for better readability
-- One-button application similar to the "Reset to Defaults" concept
+- Add `## SavedVariablesPerCharacter: ClassResourceBarCharDB` to both TOCs.
+- Add a "Use character-specific layout" checkbox.
+- Make `ApplyPosition`, `SavePositionFromFrame` and `UpdateLayout` read from the active table.
+
+---
+
+### 40. Settings Panel Entry (NEW)
+
+**Status:** NEW · **Difficulty:** Easy
+
+**Description:** Register a category in the game's Settings → AddOns list that opens (or embeds) the config.
+
+**Why:** Users expect to find addon options there. The project `CLAUDE.md` already *claims* this exists (codereview `N19`).
+
+**Technical considerations:**
+- Minimal version: `Settings.RegisterCanvasLayoutCategory(panel, "Class Resource Bar")` with a button that calls `addon.OpenConfig()`.
+- Fuller version: reparent the content frame into the canvas.
+- Check whether the Forever client has the `Settings` API before calling it.
+
+---
+
+### 41. Charged / Empowered Combo Points (NEW)
+
+**Status:** NEW · **Difficulty:** Easy
+
+**Description:** Highlight combo points that are "charged" (Rogue talents such as Supercharger, and similar mechanics) with a distinct color or border.
+
+**Why:** Blizzard's default combo point bar shows charged points, and it is the main thing users lose by hiding it.
+
+**Technical considerations:**
+- `GetUnitChargedPowerPoints("player")` returns the charged indices, and `UNIT_POWER_POINT_CHARGE` fires on change (both in 12.0 `Unit.md`). oUF's `classpower.lua` in this AddOns folder uses the same API as a reference.
+- Add to `Rogue.lua`, and to the Druid combo points from #18.
+
+---
+
+### 42. Evoker Essence Recharge Progress (NEW)
+
+**Status:** NEW · **Difficulty:** Medium
+
+**Description:** Partially fill the next essence block while it regenerates, like Destruction shard progress.
+
+**Why:** Essence regen timing is central to Evoker play, and Blizzard's frame shows it.
+
+**Technical considerations:**
+- Use `GetPowerRegenForPowerType(Enum.PowerType.Essence)` for the rate, plus a timestamp taken when essence changes.
+- Convert the essence blocks to StatusBars, as Warlock does.
+- **⚠ Secret values:** the rate times elapsed time is Lua arithmetic. If restricted, fall back to solid blocks.
+
+---
+
+### 43. Rune Sorting and Engine-Driven Rune Fill (NEW)
+
+**Status:** NEW · **Difficulty:** Easy
+
+**Description:** Sort runes with ready runes first, then by soonest-ready, matching Blizzard's frame. Drive each rune's fill with `StatusBar:SetTimerDuration` or a `Cooldown` frame, so `UpdateRunes()` no longer needs a 30 Hz tick.
+
+**Why:** It fixes codereview 1.2 (per-tick work) and `N14` (dead `RUNE_POWER_UPDATE`), and matches what DKs expect.
+
+**Technical considerations:**
+- On `RUNE_POWER_UPDATE`, read all 6 runes with `GetRuneCooldown`, sort them, assign to bars, and set the timers.
+- Remove `addon.ModuleOnUpdate` from `DeathKnight.lua`.
+
+---
+
+### 44. Monk Chi and Paladin Holy Power from `UnitPowerMax` (NEW)
+
+**Status:** NEW · **Difficulty:** Easy
+
+**Description:** Create and lay out blocks dynamically from `UnitPowerMax` instead of the hard-coded 6 (Monk) and 5 (Paladin).
+
+**Why:** It prevents nil-index errors and wrong block widths when talents or patches change the max (codereview `N15`). It is a stepping stone to the shared block factory (codereview 4.2).
+
+---
+
+### 45. Generic "Tracked Buff" Duration Bar (NEW)
+
+**Status:** NEW · **Difficulty:** Medium
+
+**Description:** Generalize the Warrior Shield Block bar. The user picks any spell shown in Blizzard's Cooldown Viewer (Buff Bar or Buff Icon viewer), and the addon shows its duration as a split section under the main resource.
+
+**Why:** It covers #23 (Shield of the Righteous), #24 (Metamorphosis), Ironfur, Ignore Pain and others in one piece of code, and it works in restricted combat because the engine supplies the duration.
+
+**Technical considerations:**
+- Move `ResolveViewerSpellID`, `HookShieldBlockSource`, `FindShieldBlockViewerFrame`, `SetShieldBlockTimer` and `MirrorShieldBlockProgress` (`Warrior.lua:20-105`) into Core as a reusable `addon.CreateViewerMirror(spellID, bar)`.
+- Requires the user to have the spell enabled in Blizzard's Cooldown Viewer. Detect that and show a hint in the config.
+- Store the setting per spec: `trackedBuff[specID] = spellID`.
+- Fix codereview `N8` (polling cost) while extracting.
+
+---
+
+### 46. Forever: Mana Regen Tick Spark (NEW)
+
+**Status:** NEW · **Difficulty:** Easy
+
+**Description:** After the five-second rule expires, keep a spark cycling on the 2-second spirit regen tick, as the energy spark does.
+
+**Why:** Classic-era healers time casts around mana ticks. Forever already detects the five-second window (`Forever.lua:126-149`), so this is a small extension.
+
+**Technical considerations:**
+- Reuse `TrackEnergy`-style gain detection on mana, applied only outside the five-second window.
+- While there, fix codereview `N10` (enemy mana drains restarting the window).
+
+---
+
+### 47. Addon Compartment Entry (NEW)
+
+**Status:** NEW · **Difficulty:** Easy
+
+**Description:** Add `## AddonCompartmentFunc: ClassResourceBar_OnCompartmentClick` to the Retail TOC, so the addon appears in the minimap's addon compartment menu.
+
+**Why:** It is the modern alternative to a free-floating minimap button, and pairs with #25 (hide the minimap button).
+
+**Technical considerations:** a global function that calls `addon.OpenConfig()`. Add it only to the Retail TOC unless Forever supports compartments.
+
+---
+
+### 48. Edit Mode–Style Snapping and Nudge (NEW)
+
+**Status:** NEW · **Difficulty:** Medium
+
+**Description:** While unlocked:
+- show a grid or center guide
+- snap to screen center and to other frames
+- allow arrow-key nudging by 1 pixel
+
+**Why:** Precise placement today needs the X/Y sliders, which are clamped to ±1000 (codereview `N1`). The CENTER-based position code (`Core.lua:224-244`) makes snapping maths simple.
+
+**Technical considerations:**
+- Use `EnableKeyboard` while unlocked and `SetPropagateKeyboardInput` for keys that aren't arrows.
+- Snap inside `OnDragStop` before `SavePositionFromFrame`.
+- Integrating with Blizzard Edit Mode via LibEditMode is the Hard alternative.
 
 ---
 
 ## Summary Table
 
-| # | Feature | Category | Difficulty |
-|---|---------|----------|------------|
-| 1 | Combat Visibility Toggle | Visibility | Easy |
-| 2 | Instance/Zone-Based Visibility | Visibility | Medium |
-| 3 | Conditional Visibility (Target) | Visibility | Easy |
-| 4 | Opacity / Alpha Slider | Visibility | Easy |
-| 5 | Vertical Bar Orientation | Visibility | Hard |
-| 6 | Per-Bar Background Color/Alpha | Visibility | Easy |
-| 7 | Text Display Options | Text | Medium |
-| 8 | Mana as Percentage | Text | Easy |
-| 9 | Tick Marks / Threshold Indicators | Text | Medium |
-| 10 | Smooth Bar Fill Animation | Animation | Medium |
-| 11 | Flash on Max Resource | Animation | Medium |
-| 12 | Color Gradient on Continuous Bars | Animation | Medium |
-| 13 | Border Customization | Animation | Easy |
-| 14 | Per-Spec Color Profiles | Config | Medium |
-| 15 | Full Profile System (Import/Export) | Config | Hard |
-| 16 | Reset to Defaults Button | Config | Easy |
-| 17 | Rename SavedVariables | Config | Medium |
-| 18 | Druid Combo Points (Feral) | Class | Medium |
-| 19 | DK Rune Cooldown Gradient | Class | Easy |
-| 20 | Monk Stagger Decay Timer | Class | Medium |
-| 21 | Warlock Destruction Fragment Count | Class | Easy |
-| 22 | Enhancement Maelstrom Weapon Stacks | Class | Medium |
-| 23 | Paladin SotR Duration Tracking | Class | Medium |
-| 24 | DH Havoc Meta Timer | Class | Medium |
-| 25 | Minimap Button Toggle | QoL | Easy |
-| 26 | Frame Strata / Level Controls | QoL | Easy |
-| 27 | Bar Scale Option | QoL | Easy |
-| 28 | Additional Slash Commands | QoL | Easy |
-| 29 | Update Tooltip / Title Text | QoL | Easy |
-| 30 | Config Auto-Detect Class | QoL | Easy |
-| 31 | LibSharedMedia Integration | Advanced | Medium |
-| 32 | DataBroker / LDB Support | Advanced | Medium |
-| 33 | Multi-Frame Mode | Advanced | Hard |
-| 34 | Power Cost Prediction | Advanced | Hard |
-| 35 | Conditional Display Rules | Advanced | Hard |
-| 36 | Color Blind Presets | Accessibility | Medium |
-| 37 | Screen Reader Announcements | Accessibility | Easy |
-| 38 | Large Mode / Simplified Display | Accessibility | Easy |
+| # | Feature | Category | Difficulty | Status |
+|---|---------|----------|------------|--------|
+| 1 | Combat Visibility Toggle | Visibility | Easy | Not started (fix N7 first) |
+| 2 | Instance/Zone-Based Visibility | Visibility | Medium | Not started |
+| 3 | Conditional Visibility (Target) | Visibility | Easy | Not started |
+| 4 | Opacity / Alpha Slider | Visibility | Easy | Not started (blocked by N7) |
+| 5 | Vertical Bar Orientation | Visibility | Hard | Not started |
+| 6 | Per-Bar Background Color/Alpha | Visibility | Easy | Not started |
+| 7 | Text Display Options | Text | Medium | Not started (⚠ secrets) |
+| 8 | Mana as Percentage | Text | Easy | Not started · Revised (`UnitPowerPercent`) |
+| 9 | Tick Marks / Threshold Indicators | Text | Medium | Not started |
+| 10 | Smooth Bar Fill Animation | Animation | **Easy** (was Medium) | Not started · Revised (native interpolation) |
+| 11 | Flash on Max Resource | Animation | Medium | Not started (⚠ secrets) |
+| 12 | Color Gradient on Continuous Bars | Animation | Easy-Medium | Not started · Revised (color curves) |
+| 13 | Border Customization | Animation | Easy | Not started |
+| 14 | Per-Spec Color Profiles | Config | Medium | Not started |
+| 15 | Full Profile System (Import/Export) | Config | Hard | Not started |
+| 16 | Reset to Defaults Button | Config | Easy | Not started |
+| 17 | Rename SavedVariables | Config | Medium | Not started |
+| 18 | Druid Combo Points (Feral) | Class | **Easy-Medium** (was Medium) | **Partial** (Forever only) |
+| 19 | DK Rune Cooldown Gradient | Class | Easy | Not started |
+| 20 | Monk Stagger Decay Timer | Class | **Hard** (was Medium) | Not started · Revised (⚠ secrets) |
+| 21 | Warlock Destruction Fragment Count | Class | Easy | Not started |
+| 22 | Enhancement Maelstrom Weapon Stacks | Class | Medium | Not started · Revised (⚠ secrets) |
+| 23 | Paladin SotR Duration Tracking | Class | **Easy-Medium** (was Medium) | Not started · Revised (Shield Block template) |
+| 24 | DH Havoc Meta Timer | Class | **Easy-Medium** (was Medium) | Not started · Revised (Shield Block template) |
+| 25 | Minimap Button Toggle | QoL | Easy | Not started |
+| 26 | Frame Strata / Level Controls | QoL | Easy | Not started |
+| 27 | Bar Scale Option | QoL | Easy | Not started |
+| 28 | Additional Slash Commands | QoL | Easy | Not started |
+| 29 | Update Tooltip / Title Text | QoL | Easy | Not started |
+| 30 | Config Auto-Detect Class | QoL | Easy | Not started |
+| 31 | LibSharedMedia Integration | Advanced | Medium | Not started |
+| 32 | DataBroker / LDB Support | Advanced | Medium | Not started |
+| 33 | Multi-Frame Mode | Advanced | Hard | Not started |
+| 34 | Power Cost Prediction | Advanced | Hard | Not started · Revised (⚠ secrets, feasibility doubtful) |
+| 35 | Conditional Display Rules | Advanced | Hard | Not started (⚠ secrets) |
+| 36 | Color Blind Presets | Accessibility | Medium | Not started |
+| 37 | Screen Reader Announcements | Accessibility | **Medium** (was Easy) | Not started · Revised (⚠ secrets) |
+| 38 | Large Mode / Simplified Display | Accessibility | Easy | Not started |
+| 39 | Per-Character Position/Size | Config | Easy-Medium | NEW |
+| 40 | Settings Panel Entry | QoL | Easy | NEW |
+| 41 | Charged Combo Points | Class | Easy | NEW |
+| 42 | Evoker Essence Recharge Progress | Class | Medium | NEW |
+| 43 | Rune Sorting + Engine-Driven Fill | Class | Easy | NEW |
+| 44 | Dynamic Chi / Holy Power Block Counts | Class | Easy | NEW |
+| 45 | Generic Tracked-Buff Duration Bar | Class | Medium | NEW |
+| 46 | Forever Mana Regen Tick Spark | Forever | Easy | NEW |
+| 47 | Addon Compartment Entry | QoL | Easy | NEW |
+| 48 | Snapping / Arrow-Key Nudge | QoL | Medium | NEW |
+| -- | Warrior Shield Block bar | Class | -- | **Done** (`e02c2f3`) |
+| -- | 30/s update limiter | Performance | -- | **Done** (`5d3648c`) |
+| -- | WoW Forever support (energy tick, five-second rule, druid mana, combo points) | Platform | -- | **Done** (uncommitted) |
+
+### Recommended next picks (value ÷ effort)
+
+1. **#29 + #28 (`reset`) + #47.** About 20 lines in total, and gives users a way to recover after codereview `N1`.
+2. **#10 Smooth fill.** One argument per `SetValue` call, now that interpolation is native.
+3. **#43 Rune sorting and engine-driven fill.** A feature and a performance fix (codereview 1.2) in one.
+4. **#18 Retail Feral combo points.** Port the Forever code; fixes the biggest class gap.
+5. **#45 Generic tracked-buff bar.** One extraction of the Warrior code delivers #23, #24 and more.
