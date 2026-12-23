@@ -580,7 +580,6 @@ local function CreateWindow()
     configWindow:HookScript("OnShow", FitToScreen)
     configWindow:RegisterEvent("DISPLAY_SIZE_CHANGED")
     configWindow:RegisterEvent("UI_SCALE_CHANGED")
-    configWindow:SetScript("OnEvent", FitToScreen)
     FitToScreen()
     configWindow:SetClampedToScreen(true)
     Theme.Window(configWindow, "CLASS RESOURCE BAR")
@@ -590,17 +589,33 @@ local function CreateWindow()
     configWindow:SetFrameStrata("DIALOG")
     -- Escape closes through our own key handler. UISpecialFrames would make
     -- Blizzard's CloseAllWindows read an addon-written entry and taint it.
-    configWindow:EnableKeyboard(true)
-    configWindow:SetPropagateKeyboardInput(true)
+    -- SetPropagateKeyboardInput is blocked in combat, and a keyboard-enabled frame
+    -- that doesn't propagate swallows every keybind. So the keyboard is only ever
+    -- switched on out of combat, and is off if the window is hidden when a fight
+    -- starts; opened mid-fight, Escape starts working once combat ends.
+    local function EnableKeys()
+        if InCombatLockdown() then return end
+        configWindow:SetPropagateKeyboardInput(true)
+        configWindow:EnableKeyboard(true)
+    end
     configWindow:SetScript("OnKeyDown", function(self, key)
-        if key == "ESCAPE" then
-            self:SetPropagateKeyboardInput(false)
-            self:Hide()
+        if key ~= "ESCAPE" then return end
+        if not InCombatLockdown() then self:SetPropagateKeyboardInput(false) end
+        self:Hide()
+    end)
+    configWindow:HookScript("OnShow", EnableKeys)
+    configWindow:RegisterEvent("PLAYER_REGEN_DISABLED")
+    configWindow:RegisterEvent("PLAYER_REGEN_ENABLED")
+    configWindow:SetScript("OnEvent", function(self, event)
+        if event == "PLAYER_REGEN_DISABLED" then
+            -- Fires just before lockdown begins, so this is still allowed.
+            if not self:IsShown() then self:EnableKeyboard(false) end
+        elseif event == "PLAYER_REGEN_ENABLED" then
+            if self:IsShown() then EnableKeys() end
         else
-            self:SetPropagateKeyboardInput(true)
+            FitToScreen()
         end
     end)
-    configWindow:HookScript("OnShow", function(self) self:SetPropagateKeyboardInput(true) end)
     configWindow:RegisterForDrag("LeftButton")
     configWindow:SetScript("OnDragStart", configWindow.StartMoving)
     configWindow:SetScript("OnDragStop", configWindow.StopMovingOrSizing)
