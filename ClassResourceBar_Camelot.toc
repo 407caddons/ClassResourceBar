@@ -2,7 +2,7 @@
 ## Title: |cff00ff96Class Resource Bar|r - Forever
 ## Notes: Resource bar for all classes (WoW Forever)
 ## Author: 407c
-## Version: 1.8.0
+## Version: 1.8.1
 ## X-Curse-Project-ID: 1448507
 ## SavedVariables: MonkStaggerBarDB
 ## OptionalDeps: LunaUITweaks
